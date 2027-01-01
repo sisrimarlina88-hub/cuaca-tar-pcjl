@@ -131,7 +131,7 @@
     <header>
       <div>
         <h1>Prakiraan Cuaca 14 Hari Per Jam — BGP & CPS</h1>
-        <div class="subtitle">Perbandingan 6 Sumber: Open-Meteo, ECMWF, GFS, ICON, ACCESS-G, dan BMKG</div>
+        <div class="subtitle">Perbandingan 6 Sumber: Open-Meteo, ECMWF, GFS, ICON, JMA, dan BMKG</div>
       </div>
       <div class="controls">
         <button id="btnBGP" class="active" onclick="selectLocation('BGP')">BGP (Betara)</button>
@@ -176,12 +176,11 @@
       { key: "ecmwf", label: "ECMWF", param: "ecmwf_ifs025" },
       { key: "gfs", label: "GFS", param: "gfs_seamless" },
       { key: "icon", label: "ICON", param: "icon_seamless" },
-      { key: "access", label: "ACCESS-G", param: "bom_access_global" }
+      { key: "jma", label: "JMA", param: "jma_seamless" }
     ];
 
     let currentLoc = "BGP";
     let cacheData = {};
-    let activeSources = [];
 
     function selectLocation(locKey) {
       currentLoc = locKey;
@@ -210,19 +209,16 @@
       return "rain-low";
     }
 
-async function fetchOpenMeteoModel(lat, lon, modelParam) {
-  const days = modelParam === "bom_access_global" ? 10 : 14;
-  const hourlyParams = modelParam === "bom_access_global"
-    ? "temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m"
-    : "temperature_2m,relative_humidity_2m,precipitation,precipitation_probability,weather_code,wind_speed_10m";
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=${hourlyParams}&forecast_days=${days}&timezone=Asia%2FJakarta&models=${modelParam}`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return await res.json();
-}
+    async function fetchOpenMeteoModel(lat, lon, modelParam) {
+      const hourlyParams = "temperature_2m,relative_humidity_2m,precipitation,precipitation_probability,weather_code,wind_speed_10m";
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=${hourlyParams}&forecast_days=14&timezone=Asia%2FJakarta&models=${modelParam}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    }
 
     async function fetchBMKG(adm4) {
-const res = await fetch(`/.netlify/functions/bmkg?adm4=${encodeURIComponent(adm4)}`);
+      const res = await fetch(`/.netlify/functions/bmkg?adm4=${encodeURIComponent(adm4)}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
       const map = {};
@@ -324,7 +320,7 @@ const res = await fetch(`/.netlify/functions/bmkg?adm4=${encodeURIComponent(adm4
         <th colspan="2">ECMWF</th>
         <th colspan="2">GFS</th>
         <th colspan="2">ICON</th>
-        <th colspan="2">ACCESS-G</th>
+        <th colspan="2">JMA</th>
         <th colspan="2">BMKG (3-Jam/Interpolasi)</th>
       </tr><tr>
         <th>Suhu / Hujan</th><th>Cuaca</th>
