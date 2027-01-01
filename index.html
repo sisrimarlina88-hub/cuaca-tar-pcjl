@@ -101,10 +101,12 @@
       top: 0;
     }
     tr:hover td { background: rgba(2, 132, 199, 0.05); }
+    tr.now-row td { background: #e0f2fe; font-weight: 600; }
     .col-time { text-align: left; font-weight: 600; color: var(--text); }
     .rain-high { color: #dc2626; font-weight: 600; }
     .rain-med { color: #d97706; }
     .rain-low { color: #64748b; }
+    .storm-alert { color: #dc2626; font-weight: 700; }
     .pill {
       display: inline-block;
       padding: 3px 9px;
@@ -160,14 +162,14 @@
     const LOCATIONS = {
       BGP: {
         name: "BGP — Betara (Desa Pematang Lumut)",
-        lat: -1.168,
-        lon: 103.527,
+        lat: -1.116441,
+        lon: 103.417176,
         bmkgAdm4: "15.06.04.2001"
       },
       CPS: {
         name: "CPS — PetroChina (Kelurahan Pandan Jaya)",
-        lat: -1.198,
-        lon: 103.555,
+        lat: -1.1925537066334597,
+        lon: 103.71684629848863,
         bmkgAdm4: "15.07.10.1010"
       }
     };
@@ -315,6 +317,10 @@
       const selectedDay = document.getElementById("daySelect").value;
       const times = baseModel.time;
 
+      const now = new Date();
+      const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+      const currentHourStr = String(now.getHours()).padStart(2, "0");
+
       let html = `<div class="table-wrap"><table><thead><tr>
         <th rowspan="2">Jam (WIB)</th>
         <th colspan="2">Open-Meteo</th>
@@ -335,9 +341,10 @@
       times.forEach((t, i) => {
         if (!t.startsWith(selectedDay)) return;
         const hourLabel = t.slice(11, 16);
+        const isNow = (selectedDay === todayKey && t.slice(11, 13) === currentHourStr);
         const bmkgItem = getClosestBMKG(data.bmkg, t.slice(0, 13));
 
-        html += `<tr><td class="col-time">${hourLabel}</td>`;
+        html += `<tr class="${isNow ? "now-row" : ""}"><td class="col-time">${hourLabel}${isNow ? " (Kini)" : ""}</td>`;
         MODELS.forEach(m => {
           const h = data.models[m.key];
           if (!h || h.temperature_2m[i] == null) {
@@ -345,13 +352,15 @@
           } else {
             const temp = Math.round(h.temperature_2m[i]);
             const rain = h.precipitation?.[i] ?? 0;
-            const code = h.weather_code?.[i];
-            html += `<td>${temp}°C <span class="${rainClass(rain)}">(${rain.toFixed(1)}mm)</span></td><td>${wmoText(code)}</td>`;
+            const text = wmoText(h.weather_code?.[i]);
+            const isStorm = text === "Badai Petir";
+            html += `<td>${temp}°C <span class="${rainClass(rain)}">(${rain.toFixed(1)}mm)</span></td><td class="${isStorm ? "storm-alert" : ""}">${text}</td>`;
           }
         });
 
         if (bmkgItem) {
-          html += `<td>${bmkgItem.temp}°C / ${bmkgItem.rh}%</td><td>${bmkgItem.desc} (${bmkgItem.wind} km/j)</td>`;
+          const isStormBmkg = bmkgItem.desc.toLowerCase().includes("petir");
+          html += `<td>${bmkgItem.temp}°C / ${bmkgItem.rh}%</td><td class="${isStormBmkg ? "storm-alert" : ""}">${bmkgItem.desc} (${bmkgItem.wind} km/j)</td>`;
         } else {
           html += `<td>-</td><td>-</td>`;
         }
@@ -384,7 +393,7 @@
       document.getElementById("apiStatus").innerHTML =
         `<span class="pill ${hasBmkg ? "pill-ok" : "pill-err"}">API Live: ${liveList || "Tidak ada"}</span>`;
       document.getElementById("lastUpdated").textContent =
-        `Terakhir diperbarui: ${new Date().toLocaleTimeString("id-ID")} WIB`;
+        `Terakhir diperbarui: ${new Date().toLocaleString("id-ID")} WIB`;
     }
 
     renderAll();
