@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prakiraan Cuaca 14 Hari - BGP & CPS (PCJL)</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --card: #121c2e;
+      --border: #22324d;
+      --text: #e6eefb;
+      --muted: #8fa4c8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 18px;
+      line-height: 1.45;
+    }
+    .container { max-width: 1400px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { font-size: 1.35rem; font-weight: 700; }
+    .subtitle { font-size: 0.85rem; color: var(--muted); margin-top: 2px; }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    select, button {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+    button:hover, select:hover { border-color: var(--accent); }
+    button.active {
+      background: var(--accent);
+      color: #061321;
+      font-weight: 600;
+      border-color: var(--accent);
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 16px;
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .card-title { font-size: 1.05rem; font-weight: 600; }
+    .table-wrap {
+      overflow-x: auto;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 980px;
+      font-size: 0.8rem;
+    }
+    th, td {
+      padding: 7px 8px;
+      border-bottom: 1px solid var(--border);
+      text-align: center;
+      white-space: nowrap;
+    }
+    th {
+      background: #0f172a;
+      color: var(--muted);
+      font-weight: 600;
+      position: sticky;
+      top: 0;
+    }
+    tr:hover td { background: rgba(56, 189, 248, 0.06); }
+    .col-time { text-align: left; font-weight: 600; color: var(--text); }
+    .rain-high { color: #fca5a5; font-weight: 600; }
+    .rain-med { color: #fde68a; }
+    .rain-low { color: #94a3b8; }
+    .pill {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      margin-right: 6px;
+    }
+    .pill-ok { background: rgba(34, 197, 94, 0.16); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.4); }
+    .pill-err { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
+    .status-bar {
+      font-size: 0.82rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .loading { padding: 30px; text-align: center; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Prakiraan Cuaca 14 Hari Per Jam — BGP & CPS</h1>
+        <div class="subtitle">Perbandingan 6 Sumber: Open-Meteo, ECMWF, GFS, ICON, ACCESS-G, dan BMKG</div>
+      </div>
+      <div class="controls">
+        <button id="btnBGP" class="active" onclick="selectLocation('BGP')">BGP (Betara)</button>
+        <button id="btnCPS" onclick="selectLocation('CPS')">CPS (Geragai)</button>
+        <select id="daySelect" onchange="renderTable()"></select>
+        <button onclick="renderAll()">Muat Ulang</button>
+      </div>
+    </header>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title" id="locationTitle">Memuat data...</div>
+        <div class="subtitle" id="coordInfo"></div>
+      </div>
+      <div id="content" class="loading">Sedang mengambil data dari 6 sumber cuaca...</div>
+    </div>
+
+    <div class="card status-bar">
+      <div id="apiStatus">API Live: -</div>
+      <div id="lastUpdated">Terakhir diperbarui: -</div>
+    </div>
+  </div>
+
+  <script>
+    const LOCATIONS = {
+      BGP: {
+        name: "BGP — Betara (Desa Pematang Lumut)",
+        lat: -1.168,
+        lon: 103.527,
+        bmkgAdm4: "15.06.04.2001"
+      },
+      CPS: {
+        name: "CPS — PetroChina (Kelurahan Pandan Jaya)",
+        lat: -1.198,
+        lon: 103.555,
+        bmkgAdm4: "15.07.10.1010"
+      }
+    };
+
+    const MODELS = [
+      { key: "openmeteo", label: "Open-Meteo", param: "best_match" },
+      { key: "ecmwf", label: "ECMWF", param: "ecmwf_ifs025" },
+      { key: "gfs", label: "GFS", param: "gfs_seamless" },
+      { key: "icon", label: "ICON", param: "icon_seamless" },
+      { key: "access", label: "ACCESS-G", param: "bom_access_global" }
+    ];
+
+    let currentLoc = "BGP";
+    let cacheData = {};
+    let activeSources = [];
+
+    function selectLocation(locKey) {
+      currentLoc = locKey;
+      document.getElementById("btnBGP").classList.toggle("active", locKey === "BGP");
+      document.getElementById("btnCPS").classList.toggle("active", locKey === "CPS");
+      renderAll();
+    }
+
+    function wmoText(code) {
+      if (code == null) return "-";
+      if (code === 0) return "Cerah";
+      if (code <= 3) return "Berawan";
+      if (code <= 48) return "Kabut";
+      if (code <= 57) return "Gerimis";
+      if (code <= 65) return "Hujan";
+      if (code <= 67) return "Hujan Dingin";
+      if (code <= 82) return "Hujan Lokal";
+      if (code >= 95) return "Badai Petir";
+      return "Berawan";
+    }
+
+    function rainClass(mm) {
+      if (mm == null) return "rain-low";
+      if (mm >= 5) return "rain-high";
+      if (mm >= 0.5) return "rain-med";
+      return "rain-low";
+    }
+
+    async function fetchOpenMeteoModel(lat, lon, modelParam) {
+  const days = modelParam === "bom_access_global" ? 10 : 14;
+  const hourlyParams = modelParam === "bom_access_global"
+    ? "temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m"
+    : "temperature_2m,relative_humidity_2m,precipitation,precipitation_probability,weather_code,wind_speed_10m";
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=${hourlyParams}&forecast_days=${days}&timezone=Asia%2FJakarta&models=${modelParam}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return await res.json();
+}
+
+    async function fetchBMKG(adm4) {
+const res = await fetch(`/.netlify/functions/bmkg?adm4=${encodeURIComponent(adm4)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      const map = {};
+      const cuacaGroups = json?.data?.[0]?.cuaca || [];
+      cuacaGroups.flat().forEach(item => {
+        if (!item?.local_datetime) return;
+        const key = item.local_datetime.slice(0, 13).replace(" ", "T");
+        map[key] = {
+          temp: item.t,
+          rh: item.hu,
+          wind: item.ws,
+          desc: item.weather_desc || "-"
+        };
+      });
+      return map;
+    }
+
+    function getClosestBMKG(bmkgMap, isoHour) {
+      if (!bmkgMap) return null;
+      if (bmkgMap[isoHour]) return bmkgMap[isoHour];
+      const datePrefix = isoHour.slice(0, 10);
+      const hourNum = parseInt(isoHour.slice(11, 13), 10);
+      const candidates = Object.keys(bmkgMap).filter(k => k.startsWith(datePrefix));
+      if (!candidates.length) return null;
+      let bestKey = null;
+      let bestDiff = 999;
+      for (const k of candidates) {
+        const h = parseInt(k.slice(11, 13), 10);
+        const diff = Math.abs(h - hourNum);
+        if (diff <= 2 && diff < bestDiff) {
+          bestDiff = diff;
+          bestKey = k;
+        }
+      }
+      return bestKey ? bmkgMap[bestKey] : null;
+    }
+
+    async function loadLocationData(locKey) {
+      const loc = LOCATIONS[locKey];
+      const results = { models: {}, bmkg: null, live: [] };
+
+      await Promise.all(MODELS.map(async m => {
+        try {
+          const data = await fetchOpenMeteoModel(loc.lat, loc.lon, m.param);
+          if (data?.hourly?.time) {
+            results.models[m.key] = data.hourly;
+            results.live.push(m.label);
+          }
+        } catch (err) {
+          console.warn(`${m.label} gagal:`, err);
+        }
+      }));
+
+      try {
+        const bmkgMap = await fetchBMKG(loc.bmkgAdm4);
+        if (Object.keys(bmkgMap).length > 0) {
+          results.bmkg = bmkgMap;
+          results.live.push("BMKG");
+        }
+      } catch (err) {
+        console.warn("BMKG gagal:", err);
+      }
+
+      return results;
+    }
+
+    function populateDays(times) {
+      const sel = document.getElementById("daySelect");
+      const prev = sel.value;
+      const days = [...new Set(times.map(t => t.slice(0, 10)))];
+      sel.innerHTML = "";
+      days.forEach((d, idx) => {
+        const opt = document.createElement("option");
+        opt.value = d;
+        const dt = new Date(`${d}T00:00:00`);
+        const label = dt.toLocaleDateString("id-ID", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+        opt.textContent = idx === 0 ? `Hari Ini — ${label}` : label;
+        sel.appendChild(opt);
+      });
+      if (days.includes(prev)) sel.value = prev;
+    }
+
+    function renderTable() {
+      const data = cacheData[currentLoc];
+      if (!data) return;
+
+      const baseModel = data.models.openmeteo || Object.values(data.models)[0];
+      if (!baseModel) {
+        document.getElementById("content").innerHTML = `<div class="loading">Semua sumber API gagal dimuat.</div>`;
+        return;
+      }
+
+      const selectedDay = document.getElementById("daySelect").value;
+      const times = baseModel.time;
+
+      let html = `<div class="table-wrap"><table><thead><tr>
+        <th rowspan="2">Jam (WIB)</th>
+        <th colspan="2">Open-Meteo</th>
+        <th colspan="2">ECMWF</th>
+        <th colspan="2">GFS</th>
+        <th colspan="2">ICON</th>
+        <th colspan="2">ACCESS-G</th>
+        <th colspan="2">BMKG (3-Jam/Interpolasi)</th>
+      </tr><tr>
+        <th>Suhu / Hujan</th><th>Cuaca</th>
+        <th>Suhu / Hujan</th><th>Cuaca</th>
+        <th>Suhu / Hujan</th><th>Cuaca</th>
+        <th>Suhu / Hujan</th><th>Cuaca</th>
+        <th>Suhu / Hujan</th><th>Cuaca</th>
+        <th>Suhu / RH</th><th>Cuaca / Angin</th>
+      </tr></thead><tbody>`;
+
+      times.forEach((t, i) => {
+        if (!t.startsWith(selectedDay)) return;
+        const hourLabel = t.slice(11, 16);
+        const bmkgItem = getClosestBMKG(data.bmkg, t.slice(0, 13));
+
+        html += `<tr><td class="col-time">${hourLabel}</td>`;
+        MODELS.forEach(m => {
+          const h = data.models[m.key];
+          if (!h || h.temperature_2m[i] == null) {
+            html += `<td>-</td><td>-</td>`;
+          } else {
+            const temp = Math.round(h.temperature_2m[i]);
+            const rain = h.precipitation?.[i] ?? 0;
+            const code = h.weather_code?.[i];
+            html += `<td>${temp}°C <span class="${rainClass(rain)}">(${rain.toFixed(1)}mm)</span></td><td>${wmoText(code)}</td>`;
+          }
+        });
+
+        if (bmkgItem) {
+          html += `<td>${bmkgItem.temp}°C / ${bmkgItem.rh}%</td><td>${bmkgItem.desc} (${bmkgItem.wind} km/j)</td>`;
+        } else {
+          html += `<td>-</td><td>-</td>`;
+        }
+        html += `</tr>`;
+      });
+
+      html += `</tbody></table></div>`;
+      document.getElementById("content").innerHTML = html;
+    }
+
+    async function renderAll() {
+      const loc = LOCATIONS[currentLoc];
+      document.getElementById("locationTitle").textContent = loc.name;
+      document.getElementById("coordInfo").textContent = `Lat: ${loc.lat}, Lon: ${loc.lon} | BMKG adm4: ${loc.bmkgAdm4}`;
+      document.getElementById("content").innerHTML = `<div class="loading">Mengambil data terbaru untuk ${loc.name}...</div>`;
+
+      const data = await loadLocationData(currentLoc);
+      cacheData[currentLoc] = data;
+
+      const baseModel = data.models.openmeteo || Object.values(data.models)[0];
+      if (baseModel) {
+        populateDays(baseModel.time);
+        renderTable();
+      } else {
+        document.getElementById("content").innerHTML = `<div class="loading">Gagal memuat data cuaca.</div>`;
+      }
+
+      const liveList = data.live.join(", ");
+      const hasBmkg = data.live.includes("BMKG");
+      document.getElementById("apiStatus").innerHTML =
+        `<span class="pill ${hasBmkg ? "pill-ok" : "pill-err"}">API Live: ${liveList || "Tidak ada"}</span>`;
+      document.getElementById("lastUpdated").textContent =
+        `Terakhir diperbarui: ${new Date().toLocaleTimeString("id-ID")} WIB`;
+    }
+
+    renderAll();
+  </script>
+</body>
+</html>
